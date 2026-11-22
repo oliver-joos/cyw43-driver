@@ -17,6 +17,13 @@
 // This firmware file defines btfw_data and btfw_len.
 #include CYW43_BT_FIRMWARE_INCLUDE_FILE
 
+#if defined(MICROPY_PY_NETWORK_CYW43_FW_LOADER) && MICROPY_PY_NETWORK_CYW43_FW_LOADER
+#include "extmod/vfs.h"
+#include "py/misc.h"
+#include "py/stream.h"
+#include "py/nlr.h"
+#endif
+
 #define HCI_CMD_HEADER_LEN (4)
 #define HCI_RESP_HEADER_LEN (6)
 #define HCI_PAYLOAD_LEN_MAX (256)
@@ -188,6 +195,85 @@ static int cyw43_bluetooth_download_firmware(const uint8_t *firmware, size_t fir
     return 0;
 }
 
+#if defined(MICROPY_PY_NETWORK_CYW43_FW_LOADER) && MICROPY_PY_NETWORK_CYW43_FW_LOADER
+#define CYW43_BT_FW_CHUNK_SIZE (4096)
+
+static int cyw43_bluetooth_download_firmware_from_path(const char *file_path) {
+    if (file_path == NULL) {
+        CYW43_INFO("cyw43_bluetooth_download_firmware_from_path(NULL) => skipped\n");
+        return -CYW43_EIO;
+    }
+    CYW43_INFO("cyw43_bluetooth_download_firmware_from_path(\"%s\")\n", file_path);
+
+    int ret = 0;
+    int err;
+    uint8_t *buf = NULL;
+    mp_obj_t fw_file;
+    nlr_buf_t nlr;
+
+    // Open BT firmware file via VFS
+    if (nlr_push(&nlr) == 0) {
+        mp_obj_t fw_paths[2] = {
+            mp_obj_new_str(file_path, strlen(file_path)),
+            mp_obj_new_str("rb", 2),
+        };
+        fw_file = mp_vfs_open(2, fw_paths, (mp_map_t *)&mp_const_empty_map);
+        nlr_pop();
+    } else {
+        CYW43_WARN("failed to open \"%s\" (exception)\n", file_path);
+        return CYW43_FAIL_FAST_CHECK(-CYW43_ENOENT);
+    }
+
+    // Get firmware file size
+    mp_off_t fw_len = mp_stream_seek(fw_file, 0, MP_SEEK_END, &err);
+    if (err != 0) {
+        CYW43_WARN("failed to get file size\n");
+        ret = CYW43_FAIL_FAST_CHECK(-CYW43_EIO);
+        goto download_end;
+    }
+
+    CYW43_INFO("cyw43_bluetooth_download_firmware_from_path(): fw_len=%d\n", (int)fw_len);
+
+    buf = m_new(uint8_t, CYW43_BT_FW_CHUNK_SIZE);
+    if (buf == NULL) {
+        CYW43_WARN("failed to allocate %d bytes for download buffer\n", CYW43_BT_FW_CHUNK_SIZE);
+        ret = CYW43_FAIL_FAST_CHECK(-CYW43_EIO);
+        goto download_end;
+    }
+
+    // Download file chunk by chunk
+    for (mp_off_t offset = 0; offset < fw_len; offset += CYW43_BT_FW_CHUNK_SIZE) {
+        mp_stream_seek(fw_file, offset, MP_SEEK_SET, &err);
+        mp_uint_t actual = mp_stream_rw(fw_file, buf, CYW43_BT_FW_CHUNK_SIZE, &err, MP_STREAM_RW_READ);
+        if (err != 0 || actual == 0) {
+            CYW43_WARN("failed to read chunk at offset %u\n", (unsigned int)offset);
+            ret = CYW43_FAIL_FAST_CHECK(-CYW43_EIO);
+            goto download_end;
+        }
+
+        size_t chunk_size = actual;
+        if (offset + chunk_size > fw_len) {
+            chunk_size = fw_len - offset;
+        }
+
+        ret = cyw43_bluetooth_download_firmware(buf, chunk_size);
+        if (ret != 0) {
+            CYW43_WARN("failed to download chunk at offset %u\n", (unsigned int)offset);
+            goto download_end;
+        }
+    }
+
+download_end:
+    if (buf != NULL) {
+        m_del(uint8_t, buf, CYW43_BT_FW_CHUNK_SIZE);
+    }
+    mp_stream_close(fw_file);
+
+    CYW43_INFO("cyw43_bluetooth_download_firmware_from_path(): done with result %d\n", ret);
+    return ret;
+}
+#endif
+
 int cyw43_bluetooth_controller_init(void) {
     // Configure the BT control pins.
     cyw43_hal_pin_config(CYW43_PIN_BT_REG_ON, CYW43_HAL_PIN_MODE_OUTPUT, CYW43_HAL_PIN_PULL_NONE, 0);
@@ -223,7 +309,20 @@ int cyw43_bluetooth_controller_init(void) {
     #endif
 
     // Download the BT patch firmware.
-    cyw43_bluetooth_download_firmware(btfw_data, btfw_len);
+    int ret = -CYW43_EIO;
+    #if defined(MICROPY_PY_NETWORK_CYW43_FW_LOADER) && MICROPY_PY_NETWORK_CYW43_FW_LOADER
+    ret = cyw43_bluetooth_download_firmware_from_path(cyw43_state.bt_fw_path);
+    if (ret != 0)
+    #endif
+    {
+        #if defined(MICROPY_PY_NETWORK_CYW43_FW_INCLUDED) && MICROPY_PY_NETWORK_CYW43_FW_INCLUDED
+        ret = cyw43_bluetooth_download_firmware(btfw_data, btfw_len);
+        if (ret != 0)
+        #endif
+        {
+            return ret;
+        }
+    }
 
     #ifdef CYW43_BT_UART_BAUDRATE_DOWNLOAD_FIRMWARE
     // Change UART baudrate back to default after patch firmware boots.
