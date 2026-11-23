@@ -146,6 +146,8 @@ static int cyw43_bluetooth_hci_set_baudrate(uint32_t baudrate) {
 }
 #endif
 
+#if (defined(MICROPY_PY_NETWORK_CYW43_FW_INCLUDED) && MICROPY_PY_NETWORK_CYW43_FW_INCLUDED) || \
+    (defined(MICROPY_PY_NETWORK_CYW43_FW_LOADER) && MICROPY_PY_NETWORK_CYW43_FW_LOADER)
 static int cyw43_bluetooth_download_firmware(const uint8_t *firmware, size_t firmware_len) {
     cyw43_bluetooth_hci_cmd(0x3f, 0x2e, 0, NULL);
 
@@ -194,6 +196,7 @@ static int cyw43_bluetooth_download_firmware(const uint8_t *firmware, size_t fir
 
     return 0;
 }
+#endif
 
 #if defined(MICROPY_PY_NETWORK_CYW43_FW_LOADER) && MICROPY_PY_NETWORK_CYW43_FW_LOADER
 #define CYW43_BT_FW_CHUNK_SIZE (4096)
@@ -308,10 +311,15 @@ int cyw43_bluetooth_controller_init(void) {
     cyw43_hal_uart_set_baudrate(CYW43_BT_UART_BAUDRATE_DOWNLOAD_FIRMWARE);
     #endif
 
-    // Download the BT patch firmware.
     int ret = -CYW43_EIO;
     #if defined(MICROPY_PY_NETWORK_CYW43_FW_LOADER) && MICROPY_PY_NETWORK_CYW43_FW_LOADER
-    ret = cyw43_bluetooth_download_firmware_from_path(cyw43_state.bt_fw_path);
+    // Parse the CSV to find firmware pathnames
+    char line_buf[256];
+    const char *pathnames[4];
+    cyw43_parse_csv("/flash/cyw43.csv", line_buf, pathnames);
+
+    // Download the BT patch firmware.
+    ret = cyw43_bluetooth_download_firmware_from_path(pathnames[3]);
     if (ret != 0)
     #endif
     {
