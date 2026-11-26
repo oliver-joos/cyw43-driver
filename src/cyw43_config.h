@@ -59,6 +59,23 @@
 #define CYW43_ENABLE_BLUETOOTH_OVER_UART (0)
 #endif
 
+// Whether to load firmware blobs from filesystem.
+#ifndef CYW43_FIRMWARE_LOADER
+#define CYW43_FIRMWARE_LOADER (0)
+#endif
+
+#define CYW43_FIRMWARE_LOADER_CSV_FILE "cyw43.csv"
+
+// Whether to include firmware blobs.
+#ifndef CYW43_FIRMWARE_INCLUDED
+#define CYW43_FIRMWARE_INCLUDED (1)
+#endif
+
+#if !CYW43_FIRMWARE_INCLUDED && !CYW43_FIRMWARE_LOADER
+#error cyw43 needs CYW43_FIRMWARE_INCLUDED or CYW43_FIRMWARE_LOADER or both
+#endif
+
+
 // This include should define:
 // - a cyw43_chipset_firmware_blob[] variable,
 // - a cyw43_chipset_clm_blob[] variable.

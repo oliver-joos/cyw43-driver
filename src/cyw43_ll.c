@@ -19,20 +19,18 @@
 #include "cyw43.h"
 #include "cyw43_stats.h"
 
-#if defined(MICROPY_PY_NETWORK_CYW43_FW_INCLUDED) && MICROPY_PY_NETWORK_CYW43_FW_INCLUDED
+#if CYW43_FIRMWARE_INCLUDED
 // Include the file containing the WiFi+CLM firmware blob as a C array.
 #include CYW43_CHIPSET_FIRMWARE_INCLUDE_FILE
 #include CYW43_WIFI_NVRAM_INCLUDE_FILE
 #endif
 
-#if defined(MICROPY_PY_NETWORK_CYW43_FW_LOADER) && MICROPY_PY_NETWORK_CYW43_FW_LOADER
+#if CYW43_FIRMWARE_LOADER
 #include "extmod/vfs.h"
 #include "py/misc.h"
 #include "py/stream.h"
 #include "py/nlr.h"
 #endif
-
-#define CYW43_FW_VERIFY_TAIL_SIZE 800
 
 #if CYW43_USE_SPI
 #include "cyw43_spi.h"
@@ -383,8 +381,10 @@ static void cyw43_write_backplane(cyw43_int_t *self, uint32_t addr, size_t size,
     cyw43_set_backplane_window(self, CHIPCOMMON_BASE_ADDRESS);
 }
 
-#if (defined(MICROPY_PY_NETWORK_CYW43_FW_INCLUDED) && MICROPY_PY_NETWORK_CYW43_FW_INCLUDED) || \
-    (defined(MICROPY_PY_NETWORK_CYW43_FW_LOADER) && MICROPY_PY_NETWORK_CYW43_FW_LOADER)
+/*******************************************************************************/
+// firmware download
+
+#define CYW43_FW_VERIFY_TAIL_SIZE 800
 
 static int cyw43_check_valid_chipset_firmware(cyw43_int_t *self, size_t len, const uint8_t *source) {
     (void)self;
@@ -491,9 +491,7 @@ static int cyw43_download_resource(cyw43_int_t *self, uint32_t addr, size_t len,
     return 0;
 }
 
-#endif
-
-#if defined(MICROPY_PY_NETWORK_CYW43_FW_LOADER) && MICROPY_PY_NETWORK_CYW43_FW_LOADER
+#if CYW43_FIRMWARE_LOADER
 
 static int cyw43_check_valid_chipset_file(cyw43_int_t *self, const char *file_path) {
     CYW43_INFO("cyw43_check_valid_chipset_file(\"%s\")\n", file_path);
@@ -696,7 +694,7 @@ static void cyw43_detect_chip_id(cyw43_ll_t *self_in) {
  * Returns 4 pointers pathnames[4] into line_buf (caller-provided buffer)
  * with pathnames = [<wifi_fw>, <clm>, <nvram>, <bt_fw>]
  *
- * \param path      Path to the CSV file (e.g. "/flash/cyw43.csv")
+ * \param path      Path to the CSV file (e.g. "cyw43.csv")
  * \param line_buf  Caller-provided buffer for parsing (at least CYW43_CSV_BUF_SIZE bytes)
  * \param pathnames Output array of 4 pointers into line_buf
  * \return 0 on success, negative error code on failure
@@ -1800,9 +1798,6 @@ void cyw43_ll_bus_sleep(cyw43_ll_t *self_in, bool can_sleep) {
 #define CLM_CHUNK_LEN 1024 + 512
 #endif
 
-#if (defined(MICROPY_PY_NETWORK_CYW43_FW_INCLUDED) && MICROPY_PY_NETWORK_CYW43_FW_INCLUDED) || \
-    (defined(MICROPY_PY_NETWORK_CYW43_FW_LOADER) && MICROPY_PY_NETWORK_CYW43_FW_LOADER)
-
 static int cyw43_clm_load(cyw43_int_t *self, const uint8_t *clm_ptr, size_t clm_len) {
     // Reuse spid_buf but be careful to start at the right offset in it
     uint8_t *buf = &self->spid_buf[SDPCM_HEADER_LEN + 16];
@@ -1851,8 +1846,6 @@ static int cyw43_clm_load(cyw43_int_t *self, const uint8_t *clm_ptr, size_t clm_
     CYW43_DEBUG("clm data load ok\n");
     return 0;
 }
-
-#endif
 
 static void cyw43_write_iovar_u32(cyw43_int_t *self, const char *var, uint32_t val, uint32_t iface) {
     uint8_t *buf = &self->spid_buf[SDPCM_HEADER_LEN + 16];
@@ -2093,7 +2086,7 @@ alp_set:
     cyw43_write_backplane(self, SOCSRAM_BANKX_PDA, 4, 0);
 
     int ret = -CYW43_EIO;
-    #if defined(MICROPY_PY_NETWORK_CYW43_FW_LOADER) && MICROPY_PY_NETWORK_CYW43_FW_LOADER
+    #if CYW43_FIRMWARE_LOADER
 
     // Read chip id from backplane after ALP is set but before CSV parsing
     cyw43_detect_chip_id(self_in);
@@ -2101,7 +2094,7 @@ alp_set:
     // Parse the CSV to find firmware pathnames
     char line_buf[256];
     const char *pathnames[4];
-    cyw43_parse_csv("/flash/cyw43.csv", line_buf, pathnames);
+    cyw43_parse_csv(CYW43_FIRMWARE_LOADER_CSV_FILE, line_buf, pathnames);
 
     for (int i = 0; i < 4; i++) {
         CYW43_INFO("pathnames[%d]=%s\n", i, pathnames[i] ? pathnames[i] : "(null)");
@@ -2112,7 +2105,7 @@ alp_set:
     if (ret != 0)
     #endif
     {
-        #if defined(MICROPY_PY_NETWORK_CYW43_FW_INCLUDED) && MICROPY_PY_NETWORK_CYW43_FW_INCLUDED
+        #if CYW43_FIRMWARE_INCLUDED
         ret = cyw43_check_valid_chipset_firmware(self, sizeof(cyw43_chipset_firmware_blob), cyw43_chipset_firmware_blob);
         if (ret != 0)
         #endif
@@ -2123,12 +2116,12 @@ alp_set:
 
     // Download the main WiFi firmware blob to the 43xx device.
     ret = -CYW43_EIO;
-    #if defined(MICROPY_PY_NETWORK_CYW43_FW_LOADER) && MICROPY_PY_NETWORK_CYW43_FW_LOADER
+    #if CYW43_FIRMWARE_LOADER
     ret = cyw43_download_file(self, 0x00000000, pathnames[0]);
     if (ret != 0)
     #endif
     {
-        #if defined(MICROPY_PY_NETWORK_CYW43_FW_INCLUDED) && MICROPY_PY_NETWORK_CYW43_FW_INCLUDED
+        #if CYW43_FIRMWARE_INCLUDED
         ret = cyw43_download_resource(self, 0x00000000, CYW43_WRITE_BYTES_PAD(sizeof(cyw43_chipset_firmware_blob)), cyw43_chipset_firmware_blob);
         if (ret != 0)
         #endif
@@ -2140,7 +2133,7 @@ alp_set:
     // Download the NVRAM to the 43xx device.
     size_t wifi_nvram_len = 0;
     ret = -CYW43_EIO;
-    #if defined(MICROPY_PY_NETWORK_CYW43_FW_LOADER) && MICROPY_PY_NETWORK_CYW43_FW_LOADER
+    #if CYW43_FIRMWARE_LOADER
     uint8_t *nvram_buf = NULL;
     size_t nvram_size;
     ret = cyw43_read_file_into_buffer(pathnames[2], &nvram_buf, &nvram_size);
@@ -2152,7 +2145,7 @@ alp_set:
     if (ret != 0)
     #endif
     {
-        #if defined(MICROPY_PY_NETWORK_CYW43_FW_INCLUDED) && MICROPY_PY_NETWORK_CYW43_FW_INCLUDED
+        #if CYW43_FIRMWARE_INCLUDED
         wifi_nvram_len = CYW43_WRITE_BYTES_PAD(sizeof(wifi_nvram_4343));
         ret = cyw43_download_resource(self, CYW43_RAM_SIZE - 4 - wifi_nvram_len, wifi_nvram_len, wifi_nvram_4343);
         if (ret != 0)
@@ -2274,7 +2267,7 @@ f2_ready:
     // Load the CLM data; it sits just after main firmware
     CYW43_VDEBUG("cyw43_clm_load start\n");
     ret = -CYW43_EIO;
-    #if defined(MICROPY_PY_NETWORK_CYW43_FW_LOADER) && MICROPY_PY_NETWORK_CYW43_FW_LOADER
+    #if CYW43_FIRMWARE_LOADER
     uint8_t *clm_buf = NULL;
     size_t clm_len = 0;
     ret = cyw43_read_file_into_buffer(pathnames[1], &clm_buf, &clm_len);
@@ -2286,7 +2279,7 @@ f2_ready:
     if (ret != 0)
     #endif
     {
-        #if defined(MICROPY_PY_NETWORK_CYW43_FW_INCLUDED) && MICROPY_PY_NETWORK_CYW43_FW_INCLUDED
+        #if CYW43_FIRMWARE_INCLUDED
         ret = cyw43_clm_load(self, cyw43_chipset_clm_blob, sizeof(cyw43_chipset_clm_blob));
         if (ret != 0)
         #endif

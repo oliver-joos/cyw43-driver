@@ -301,7 +301,7 @@ int cyw43_ll_gpio_set(cyw43_ll_t *self, int gpio_n, bool gpio_en);
 int cyw43_ll_gpio_get(cyw43_ll_t *self_in, int gpio_n, bool *gpio_en);
 #endif
 
-#if defined(MICROPY_PY_NETWORK_CYW43_FW_LOADER) && MICROPY_PY_NETWORK_CYW43_FW_LOADER
+#if CYW43_FIRMWARE_LOADER
 #define CYW43_CSV_BUF_SIZE 256
 int cyw43_parse_csv(const char *path, char *line_buf, const char **pathnames);
 #endif
