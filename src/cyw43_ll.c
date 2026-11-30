@@ -497,7 +497,7 @@ static int cyw43_check_valid_chipset_file(cyw43_int_t *self, const char *file_pa
     CYW43_INFO("cyw43_check_valid_chipset_file(\"%s\")\n", file_path);
 
     uint8_t *fw_verify_buf = m_new(uint8_t, CYW43_FW_VERIFY_TAIL_SIZE);
-    int ret = 0;
+    int ret = -CYW43_EIO;
     int err;
 
     // Open WiFi firmware file via VFS
@@ -512,14 +512,13 @@ static int cyw43_check_valid_chipset_file(cyw43_int_t *self, const char *file_pa
         nlr_pop();
     } else {
         // Exception raised (e.g., file not found)
-        m_del(uint8_t, fw_verify_buf, CYW43_FW_VERIFY_TAIL_SIZE);
-        return -CYW43_ENOENT;
+        fw_file = NULL;
+        goto check_exit;
     }
 
     // Get firmware file size
     mp_off_t fw_len = mp_stream_seek(fw_file, 0, MP_SEEK_END, &err);
     if (err != 0) {
-        ret = -CYW43_EIO;
         goto check_exit;
     }
 
@@ -530,14 +529,15 @@ static int cyw43_check_valid_chipset_file(cyw43_int_t *self, const char *file_pa
     mp_stream_seek(fw_file, tail_start, MP_SEEK_SET, &err);
     mp_uint_t actual = mp_stream_rw(fw_file, fw_verify_buf, CYW43_FW_VERIFY_TAIL_SIZE, &err, MP_STREAM_RW_READ);
     if (actual != CYW43_FW_VERIFY_TAIL_SIZE || err != 0) {
-        ret = -CYW43_EIO;
         goto check_exit;
     }
 
     ret = cyw43_check_valid_chipset_firmware(self, CYW43_FW_VERIFY_TAIL_SIZE, fw_verify_buf);
 
 check_exit:
-    mp_stream_close(fw_file);
+    if (fw_file != NULL) {
+        mp_stream_close(fw_file);
+    }
     m_del(uint8_t, fw_verify_buf, CYW43_FW_VERIFY_TAIL_SIZE);
     return ret;
 }
@@ -563,7 +563,9 @@ static int cyw43_download_file(cyw43_int_t *self, uint32_t addr, const char *fil
         nlr_pop();
     } else {
         CYW43_WARN("failed to open \"%s\" (exception)\n", file_path);
-        return CYW43_FAIL_FAST_CHECK(-CYW43_ENOENT);
+        fw_file = NULL;
+        ret = CYW43_FAIL_FAST_CHECK(-CYW43_EIO);
+        goto download_exit;
     }
 
     // Get firmware file size
@@ -610,7 +612,9 @@ download_exit:
     if (buf != NULL) {
         m_del(uint8_t, buf, CYW43_WRITE_BYTES_PAD(CYW43_DOWNLOAD_CHUNK_SIZE));
     }
-    mp_stream_close(fw_file);
+    if (fw_file != NULL) {
+        mp_stream_close(fw_file);
+    }
 
     CYW43_INFO("cyw43_download_file(): done with result %d\n", ret);
     return ret;
@@ -636,7 +640,7 @@ static int cyw43_read_file_into_buffer(const char *file_path, uint8_t **out_buf,
         nlr_pop();
     } else {
         CYW43_WARN("failed to open \"%s\" (exception)\n", file_path);
-        return -CYW43_ENOENT;
+        return -CYW43_EIO;
     }
     mp_off_t len = mp_stream_seek(file, 0, MP_SEEK_END, &err);
     if (err != 0 || len <= 0) {
@@ -708,7 +712,7 @@ int cyw43_parse_csv(const char *path, char *line_buf, const char **pathnames) {
         return 0;
     }
 
-    uint8_t chip_rev = cyw43_chip_id.bits.rev;
+    int ret = -CYW43_EIO;
     mp_obj_t file;
     nlr_buf_t nlr;
     if (nlr_push(&nlr) == 0) {
@@ -719,10 +723,12 @@ int cyw43_parse_csv(const char *path, char *line_buf, const char **pathnames) {
         file = mp_vfs_open(2, paths, (mp_map_t *)&mp_const_empty_map);
         nlr_pop();
     } else {
-        return -CYW43_ENOENT;
+        file = NULL;
+        goto parse_exit;
     }
 
     int buf_len = 0;
+    uint8_t chip_rev = cyw43_chip_id.bits.rev;
 
     for (;;) {
         int err;
@@ -775,6 +781,7 @@ int cyw43_parse_csv(const char *path, char *line_buf, const char **pathnames) {
                             *field++ = '\0';
                         }
                     }
+                    ret = 0;
                     goto parse_exit;
                 }
             }
@@ -784,13 +791,16 @@ int cyw43_parse_csv(const char *path, char *line_buf, const char **pathnames) {
         }
 
         if (n == 0) {
+            // chip revision not found
             break;
         }
     }
 
 parse_exit:
-    mp_stream_close(file);
-    return 0;
+    if (file != NULL) {
+        mp_stream_close(file);
+    }
+    return ret;
 }
 
 #endif
@@ -2085,7 +2095,7 @@ alp_set:
     cyw43_write_backplane(self, SOCSRAM_BANKX_INDEX, 4, 0x3);
     cyw43_write_backplane(self, SOCSRAM_BANKX_PDA, 4, 0);
 
-    int ret = -CYW43_EIO;
+    int ret;
     #if CYW43_FIRMWARE_LOADER
 
     // Read chip id from backplane after ALP is set but before CSV parsing
@@ -2115,7 +2125,6 @@ alp_set:
     }
 
     // Download the main WiFi firmware blob to the 43xx device.
-    ret = -CYW43_EIO;
     #if CYW43_FIRMWARE_LOADER
     ret = cyw43_download_file(self, 0x00000000, pathnames[0]);
     if (ret != 0)
@@ -2132,7 +2141,6 @@ alp_set:
 
     // Download the NVRAM to the 43xx device.
     size_t wifi_nvram_len = 0;
-    ret = -CYW43_EIO;
     #if CYW43_FIRMWARE_LOADER
     uint8_t *nvram_buf = NULL;
     size_t nvram_size;
@@ -2266,7 +2274,6 @@ f2_ready:
 
     // Load the CLM data; it sits just after main firmware
     CYW43_VDEBUG("cyw43_clm_load start\n");
-    ret = -CYW43_EIO;
     #if CYW43_FIRMWARE_LOADER
     uint8_t *clm_buf = NULL;
     size_t clm_len = 0;

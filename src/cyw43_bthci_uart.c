@@ -221,7 +221,9 @@ static int cyw43_bluetooth_download_firmware_from_path(const char *file_path) {
         nlr_pop();
     } else {
         CYW43_WARN("failed to open \"%s\" (exception)\n", file_path);
-        return CYW43_FAIL_FAST_CHECK(-CYW43_ENOENT);
+        fw_file = NULL;
+        ret = CYW43_FAIL_FAST_CHECK(-CYW43_EIO);
+        goto download_exit;
     }
 
     // Get firmware file size
@@ -267,7 +269,9 @@ download_exit:
     if (buf != NULL) {
         m_del(uint8_t, buf, CYW43_BT_FW_CHUNK_SIZE);
     }
-    mp_stream_close(fw_file);
+    if (fw_file != NULL) {
+        mp_stream_close(fw_file);
+    }
 
     CYW43_INFO("cyw43_bluetooth_download_firmware_from_path(): done with result %d\n", ret);
     return ret;
@@ -308,7 +312,7 @@ int cyw43_bluetooth_controller_init(void) {
     cyw43_hal_uart_set_baudrate(CYW43_BT_UART_BAUDRATE_DOWNLOAD_FIRMWARE);
     #endif
 
-    int ret = -CYW43_EIO;
+    int ret;
     #if CYW43_FIRMWARE_LOADER
     // Parse the CSV to find firmware pathnames
     char line_buf[256];
@@ -325,6 +329,7 @@ int cyw43_bluetooth_controller_init(void) {
         if (ret != 0)
         #endif
         {
+            cyw43_bluetooth_controller_deinit();
             return ret;
         }
     }
