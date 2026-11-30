@@ -229,7 +229,7 @@ static int cyw43_bluetooth_download_firmware_from_path(const char *file_path) {
     if (err != 0) {
         CYW43_WARN("failed to get file size\n");
         ret = CYW43_FAIL_FAST_CHECK(-CYW43_EIO);
-        goto download_end;
+        goto download_exit;
     }
 
     CYW43_INFO("cyw43_bluetooth_download_firmware_from_path(): fw_len=%d\n", (int)fw_len);
@@ -238,7 +238,7 @@ static int cyw43_bluetooth_download_firmware_from_path(const char *file_path) {
     if (buf == NULL) {
         CYW43_WARN("failed to allocate %d bytes for download buffer\n", CYW43_BT_FW_CHUNK_SIZE);
         ret = CYW43_FAIL_FAST_CHECK(-CYW43_EIO);
-        goto download_end;
+        goto download_exit;
     }
 
     // Download file chunk by chunk
@@ -248,7 +248,7 @@ static int cyw43_bluetooth_download_firmware_from_path(const char *file_path) {
         if (err != 0 || actual == 0) {
             CYW43_WARN("failed to read chunk at offset %u\n", (unsigned int)offset);
             ret = CYW43_FAIL_FAST_CHECK(-CYW43_EIO);
-            goto download_end;
+            goto download_exit;
         }
 
         size_t chunk_size = actual;
@@ -259,11 +259,11 @@ static int cyw43_bluetooth_download_firmware_from_path(const char *file_path) {
         ret = cyw43_bluetooth_download_firmware(buf, chunk_size);
         if (ret != 0) {
             CYW43_WARN("failed to download chunk at offset %u\n", (unsigned int)offset);
-            goto download_end;
+            goto download_exit;
         }
     }
 
-download_end:
+download_exit:
     if (buf != NULL) {
         m_del(uint8_t, buf, CYW43_BT_FW_CHUNK_SIZE);
     }

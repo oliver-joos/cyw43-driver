@@ -520,7 +520,7 @@ static int cyw43_check_valid_chipset_file(cyw43_int_t *self, const char *file_pa
     mp_off_t fw_len = mp_stream_seek(fw_file, 0, MP_SEEK_END, &err);
     if (err != 0) {
         ret = -CYW43_EIO;
-        goto loader_end;
+        goto check_exit;
     }
 
     CYW43_INFO("cyw43_check_valid_chipset_file(): fw_len=%d\n", fw_len);
@@ -531,12 +531,12 @@ static int cyw43_check_valid_chipset_file(cyw43_int_t *self, const char *file_pa
     mp_uint_t actual = mp_stream_rw(fw_file, fw_verify_buf, CYW43_FW_VERIFY_TAIL_SIZE, &err, MP_STREAM_RW_READ);
     if (actual != CYW43_FW_VERIFY_TAIL_SIZE || err != 0) {
         ret = -CYW43_EIO;
-        goto loader_end;
+        goto check_exit;
     }
 
     ret = cyw43_check_valid_chipset_firmware(self, CYW43_FW_VERIFY_TAIL_SIZE, fw_verify_buf);
 
-loader_end:
+check_exit:
     mp_stream_close(fw_file);
     m_del(uint8_t, fw_verify_buf, CYW43_FW_VERIFY_TAIL_SIZE);
     return ret;
@@ -571,7 +571,7 @@ static int cyw43_download_file(cyw43_int_t *self, uint32_t addr, const char *fil
     if (err != 0) {
         CYW43_WARN("failed to get file size\n");
         ret = CYW43_FAIL_FAST_CHECK(-CYW43_EIO);
-        goto download_end;
+        goto download_exit;
     }
 
     CYW43_INFO("cyw43_download_file(): fw_len=%d\n", (int)fw_len);
@@ -580,7 +580,7 @@ static int cyw43_download_file(cyw43_int_t *self, uint32_t addr, const char *fil
     if (buf == NULL) {
         CYW43_WARN("failed to allocate %d bytes for download buffer\n", CYW43_WRITE_BYTES_PAD(CYW43_DOWNLOAD_CHUNK_SIZE));
         ret = CYW43_FAIL_FAST_CHECK(-CYW43_EIO);
-        goto download_end;
+        goto download_exit;
     }
 
     // Download file chunk by chunk
@@ -590,7 +590,7 @@ static int cyw43_download_file(cyw43_int_t *self, uint32_t addr, const char *fil
         if (err != 0 || actual == 0) {
             CYW43_WARN("failed to read chunk at offset %u\n", (unsigned int)offset);
             ret = CYW43_FAIL_FAST_CHECK(-CYW43_EIO);
-            goto download_end;
+            goto download_exit;
         }
 
         size_t chunk_size = actual;
@@ -602,11 +602,11 @@ static int cyw43_download_file(cyw43_int_t *self, uint32_t addr, const char *fil
         ret = cyw43_download_resource(self, addr + offset, padded_size, buf);
         if (ret != 0) {
             CYW43_WARN("failed to download chunk at offset %u\n", (unsigned int)offset);
-            goto download_end;
+            goto download_exit;
         }
     }
 
-download_end:
+download_exit:
     if (buf != NULL) {
         m_del(uint8_t, buf, CYW43_WRITE_BYTES_PAD(CYW43_DOWNLOAD_CHUNK_SIZE));
     }
@@ -775,7 +775,7 @@ int cyw43_parse_csv(const char *path, char *line_buf, const char **pathnames) {
                             *field++ = '\0';
                         }
                     }
-                    goto close_and_return;
+                    goto parse_exit;
                 }
             }
             buf_len -= (newline - line_buf) + 1;
@@ -788,7 +788,7 @@ int cyw43_parse_csv(const char *path, char *line_buf, const char **pathnames) {
         }
     }
 
-close_and_return:
+parse_exit:
     mp_stream_close(file);
     return 0;
 }
